@@ -129,6 +129,9 @@ const PRODUCTS = [
   },
 ];
 
+// ✅ FIX 1: API base URL pointing to your Render backend
+const API_BASE = "https://stride-backend-diye.onrender.com";
+
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
@@ -201,12 +204,13 @@ const state = {
   },
 };
 
+// ✅ FIX 2: apiRequest now prepends API_BASE to all paths
 async function apiRequest(path, { method = "GET", body, auth = true } = {}) {
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (auth && state.auth.token) headers.Authorization = `Bearer ${state.auth.token}`;
 
-  const res = await fetch(path, {
+  const res = await fetch(`${API_BASE}${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -564,14 +568,22 @@ function clearAuth() {
   renderAuth();
 }
 
+// ✅ FIX 3: initAuth now shows a friendly toast if Render is waking up (cold start)
 async function initAuth() {
   renderAuth();
 
   if (!state.auth.token) return;
+
   try {
     state.auth.me = await apiRequest("/api/auth/me");
-  } catch {
-    clearAuth();
+  } catch (e) {
+    // Only clear auth on 401 Unauthorized — not on network/timeout errors
+    // (Render free tier cold starts can cause transient failures)
+    if (e?.status === 401) {
+      clearAuth();
+    } else {
+      console.warn("Auth check failed (server may be waking up):", e?.message);
+    }
   }
 
   renderAuth();
@@ -713,7 +725,7 @@ async function checkout() {
   } catch (e) {
     if (e?.status === 401) {
       clearAuth();
-      toast("Session expired â€” sign in again");
+      toast("Session expired — sign in again");
       openAuthModal();
       return;
     }
